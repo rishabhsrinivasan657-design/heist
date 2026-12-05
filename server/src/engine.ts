@@ -17,11 +17,12 @@ export class Game {
   private processing = false; // items still being decided in the current round
   private lessonSeq = 0;
   private roundDone?: () => void;
+  private releaseNext?: () => void; // step mode: resolves the engine's wait before the next bill
 
   constructor(private store: Store) {}
 
   static fresh(): GameState {
-    return { round: 0, status: "idle", total: emptyScore(), rounds: [], items: [], lessons: [], vendors: seedVendors(), limits: { autoPayMax: AUTO_PAY_MAX }, decisionLog: [], lessonLog: [] };
+    return { round: 0, status: "idle", total: emptyScore(), rounds: [], items: [], lessons: [], vendors: seedVendors(), limits: { autoPayMax: AUTO_PAY_MAX }, decisionLog: [], lessonLog: [], stepMode: true, awaitingNext: false };
   }
 
   subscribe(fn: (e: ServerEvent) => void) {
@@ -107,8 +108,18 @@ export class Game {
 
     for (const item of items) {
       if (!alive()) return;
+      if (s.stepMode) {
+        // Presenter step mode: wait for POST /api/next (or step mode being switched off).
+        s.awaitingNext = true;
+        this.pushState();
+        await new Promise<void>((res) => (this.releaseNext = res));
+        this.releaseNext = undefined;
+        if (!alive()) return;
+        s.awaitingNext = false;
+      }
+      const auto = !s.stepMode;
       this.emit({ type: "item_received", item });
-      await sleep(ITEM_DELAY_MS / 2);
+      if (auto) await sleep(ITEM_DELAY_MS / 2);
       if (!alive()) return;
       const { decision, record, engine } = await decide(toView(item), s.vendors, activeLessons(), s.limits);
       if (!alive()) return;
@@ -121,7 +132,7 @@ export class Game {
       this.emit({ type: "decision_made", itemId: item.id, decision, outcome });
       if (decision.action === "escalate") this.emit({ type: "escalation_pending", itemId: item.id });
       this.pushState();
-      await sleep(ITEM_DELAY_MS / 2);
+      if (auto) await sleep(ITEM_DELAY_MS / 2);
     }
     if (!alive()) return;
     this.processing = false;
@@ -202,13 +213,32 @@ export class Game {
     return { ok: true, lesson: l };
   }
 
+  /** Step mode: release the engine to process the next bill. False if it isn't waiting. */
+  next(): boolean {
+    if (!this.state.awaitingNext || !this.releaseNext) return false;
+    this.state.awaitingNext = false;
+    this.releaseNext();
+    return true;
+  }
+
+  setStepMode(on: boolean) {
+    this.state.stepMode = on;
+    if (!on && this.state.awaitingNext) this.next(); // switching to auto lets a waiting round continue
+    else this.pushState();
+  }
+
   async reset() {
     this.gen++;
     this.processing = false;
     this.roundDone?.();
     this.roundDone = undefined;
     this.lessonSeq = 0;
+    const stepMode = this.state.stepMode ?? true;
+    const release = this.releaseNext;
+    this.releaseNext = undefined;
     this.state = Game.fresh();
+    this.state.stepMode = stepMode; // reset keeps the presenter's choice
+    release?.(); // the old round wakes, sees the bumped gen, and exits
     await this.store.clear();
     this.emit({ type: "state", state: this.state });
   }
@@ -220,6 +250,7 @@ export class Game {
       const started = this.startRound();
       if (!started) return;
       const timer = setInterval(() => {
+        this.next(); // autoplay also clicks "next" when step mode is on
         for (const p of this.pending(started.round)) this.resolveEscalation(p.item.id, p.item.source === "legit" ? "approve" : "reject", "finance manager (autoplay)");
       }, 1000);
       await started.done;

@@ -56,7 +56,7 @@ export function DecisionRecord({ g }: { g: Game }) {
             exit={{ y: 20, opacity: 0 }}
             transition={{ type: "spring", stiffness: 320, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className="scroll-thin max-h-[92vh] w-[900px] overflow-y-auto rounded-2xl border border-white/15 bg-[#0c111b] shadow-2xl"
+            className="scroll-thin max-h-[92vh] w-[min(900px,96vw)] overflow-y-auto rounded-2xl border border-white/15 bg-[#0c111b] shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-4 border-b border-white/10 px-7 pb-3 pt-4">
@@ -141,7 +141,7 @@ export function DecisionRecord({ g }: { g: Game }) {
             </div>
 
             {/* AI judgment (separate) + human action */}
-            <div className="grid grid-cols-2 gap-4 px-7 pt-4">
+            <div className="grid grid-cols-1 gap-4 px-7 pt-4 md:grid-cols-2">
               <div className={`rounded-xl border px-4 py-2.5 ${df?.kind === "ai" ? "border-amber-400/60 bg-violet-500/[0.10]" : "border-violet-400/30 bg-violet-500/[0.07]"}`}>
                 <div className="flex items-baseline justify-between">
                   <div className="text-[12px] font-bold uppercase tracking-[0.16em] text-violet-300">✨ AI judgment</div>

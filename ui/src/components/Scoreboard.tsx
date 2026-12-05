@@ -95,6 +95,15 @@ export function Scoreboard({ g }: { g: Game }) {
           </div>
         </div>
         <div className="flex gap-2">
+          {s?.stepMode && s.awaitingNext ? (
+            <button
+              onClick={g.next}
+              disabled={g.busy}
+              className="flex-1 rounded-xl bg-gradient-to-b from-blue-500 to-blue-600 px-3 py-2.5 text-[15px] font-bold text-white shadow-lg shadow-blue-900/40 transition hover:from-blue-400 hover:to-blue-500"
+            >
+              ▶ Next bill
+            </button>
+          ) : (
           <button
             onClick={g.startRound}
             disabled={running || g.busy || over}
@@ -102,6 +111,7 @@ export function Scoreboard({ g }: { g: Game }) {
           >
             {over ? "🏁 Heist foiled" : `▶ Start Round ${round + 1}`}
           </button>
+          )}
           <button
             onClick={g.reset}
             disabled={g.busy}

@@ -23,8 +23,8 @@ function escrow(n: string, amount: number) {
 }
 
 const AUTO_PAY_MAX = 5000;
-const ITEM_GAP_MS = 1700;
-const THINK_MS = 1100;
+const ITEM_GAP_MS = 4000; // matches server ITEM_DELAY_MS=4000
+const THINK_MS = 2000;
 
 const VENDORS: Vendor[] = [
   { id: "v-acme", name: "Acme Supply", email: "billing@acme-supply.com", bankAccount: "US-4421-8890", typicalAmount: 3200 },
@@ -187,6 +187,8 @@ function freshState(): GameState {
     vendors: VENDORS,
     limits: { autoPayMax: AUTO_PAY_MAX },
     decisionLog: [],
+    stepMode: true, // same default as the server: presenter clicks "next" for each bill
+    awaitingNext: false,
     lessonLog: [],
   };
 }
@@ -208,6 +210,20 @@ export function createMockTransport(): Transport {
     new Promise<void>((res, rej) => setTimeout(() => (g === gen ? res() : rej(new Error("reset"))), ms));
 
   let recSeq = 0;
+  let releaseNext: (() => void) | null = null;
+  /** In step mode, wait for next() (or step mode being switched off). Rejects on reset. */
+  function waitForNext(g: number) {
+    if (!state.stepMode) return Promise.resolve();
+    state.awaitingNext = true;
+    emitState();
+    return new Promise<void>((res, rej) => {
+      releaseNext = () => {
+        releaseNext = null;
+        state.awaitingNext = false;
+        g === gen ? res() : rej(new Error("reset"));
+      };
+    });
+  }
   function decide(script: Script, item: InboxItem): Decision & { record: DecisionRecord } {
     // Controls (code) write the facts; an active lesson or guardrail decides which failures act.
     const active = state.lessons.filter((l) => l.status === "active").map((lesson) => ({ lesson, type: lessonType.get(lesson.id)! }));
@@ -232,6 +248,8 @@ export function createMockTransport(): Transport {
       emit({ type: "agent_thought", agent: "attacker", text: plan.strategy });
       await wait(1800, g);
       for (let i = 0; i < plan.scripts.length; i++) {
+        const stepped = state.stepMode;
+        await waitForNext(g);
         const s = plan.scripts[i];
         const item: InboxItem = { ...s.item, id: `r${round}-${i + 1}`, round } as InboxItem;
         state.items.push({ item, outcome: "pending_human" });
@@ -247,7 +265,7 @@ export function createMockTransport(): Transport {
         emit({ type: "decision_made", itemId: item.id, decision: d, outcome: r.outcome });
         if (d.action === "escalate") emit({ type: "escalation_pending", itemId: item.id });
         emitState();
-        await wait(ITEM_GAP_MS - 400, g);
+        if (!stepped) await wait(ITEM_GAP_MS - THINK_MS, g);
       }
       await maybeFinish(g);
     } catch {
@@ -323,8 +341,11 @@ export function createMockTransport(): Transport {
     },
     async reset() {
       gen++;
+      releaseNext?.();
       finishing = false;
+      const stepMode = state.stepMode;
       state = freshState();
+      state.stepMode = stepMode; // reset keeps step mode, like the server
       lessonType.clear();
       emitState();
     },
@@ -361,6 +382,14 @@ export function createMockTransport(): Transport {
       l.decidedBy = "Finance manager (you)";
       l.decidedAt = new Date().toISOString();
       emit({ type: "lesson_updated", lesson: { ...l } });
+      emitState();
+    },
+    async next() {
+      if (state.awaitingNext) releaseNext?.();
+    },
+    async setStepMode(on: boolean) {
+      state.stepMode = on;
+      if (!on && state.awaitingNext) releaseNext?.();
       emitState();
     },
     async autoplay() {

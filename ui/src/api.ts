@@ -12,6 +12,9 @@ export interface Transport {
   decideEscalation(itemId: string, verdict: Verdict): Promise<void>;
   decideLesson(lessonId: string, verdict: Verdict): Promise<void>;
   autoplay?(): Promise<void>;
+  /** Presenter step mode (server): release the next bill / toggle stepping. */
+  next?(): Promise<void>;
+  setStepMode?(on: boolean): Promise<void>;
 }
 
 const EVENT_TYPES: ServerEvent["type"][] = [
@@ -86,6 +89,8 @@ function createLiveTransport(base: string): Transport {
     decideEscalation: (id, verdict) => post(`/api/escalations/${encodeURIComponent(id)}`, { verdict }),
     decideLesson: (id, verdict) => post(`/api/lessons/${encodeURIComponent(id)}`, { verdict }),
     autoplay: () => post("/api/demo/autoplay"),
+    next: () => post("/api/next"),
+    setStepMode: (on) => post("/api/step-mode", { on }),
   };
 }
 

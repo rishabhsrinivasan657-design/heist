@@ -68,6 +68,17 @@ app.post("/api/lessons/:lessonId", (req, res) => {
   r.ok ? res.json(r) : res.status(r.status).json({ error: r.error });
 });
 
+app.post("/api/step-mode", (req, res) => {
+  if (typeof req.body?.on !== "boolean") return res.status(400).json({ error: 'body must be {"on":true|false}' });
+  game.setStepMode(req.body.on);
+  res.json({ ok: true, stepMode: game.state.stepMode, awaitingNext: game.state.awaitingNext });
+});
+
+app.post("/api/next", (_req, res) => {
+  if (!game.next()) return res.status(409).json({ error: "not waiting for next (no round running in step mode)" });
+  res.json({ ok: true });
+});
+
 app.post("/api/reset", async (_req, res) => {
   await game.reset();
   res.json({ ok: true, state: game.state });

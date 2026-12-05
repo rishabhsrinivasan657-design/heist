@@ -97,6 +97,8 @@ export interface GameState {
   limits: { autoPayMax: number };
   decisionLog?: DecisionRecord[]; // optional: append-only, every decision + human correction, oldest first
   lessonLog?: LessonEvent[];      // optional: append-only, every lesson change, oldest first
+  stepMode?: boolean;             // optional: presenter step mode (server default true): engine waits for POST /api/next before each bill
+  awaitingNext?: boolean;         // optional: true while the engine waits for POST /api/next
 }
 
 // Server -> UI over SSE at GET /api/events. `data` is JSON.

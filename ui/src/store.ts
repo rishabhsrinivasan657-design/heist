@@ -56,11 +56,11 @@ export function useGame() {
         case "state": {
           const s = e.state;
           roundRef.current = s.round;
-          if (!seenFirstState.current || s.items.length === 0) {
+          if (!seenFirstState.current || (s.items.length === 0 && s.round === 0)) {
             // First snapshot (or reset): everything already decided is revealed instantly.
             seenFirstState.current = true;
             setRevealed(new Set(s.items.filter((r) => r.decision && r.outcome !== "pending_human").map((r) => r.item.id)));
-            if (s.items.length === 0) {
+            if (s.items.length === 0 && s.round === 0) {
               setReceived({});
               setThoughts([]);
               setFlashing(new Set());
@@ -180,6 +180,8 @@ export function useGame() {
     startRound: () => act(() => transport.startRound()),
     reset: () => act(async () => { setThoughts([]); setReceived({}); await transport.reset(); }),
     autoplay: transport.autoplay ? () => act(() => transport.autoplay!()) : undefined,
+    next: () => act(() => transport.next?.() ?? Promise.resolve()),
+    setStepMode: (on: boolean) => act(() => transport.setStepMode?.(on) ?? Promise.resolve()),
     decideEscalation: (id: string, v: "approve" | "reject") => act(() => transport.decideEscalation(id, v)),
     decideLesson: (id: string, v: "approve" | "reject") => act(() => transport.decideLesson(id, v)),
   };
