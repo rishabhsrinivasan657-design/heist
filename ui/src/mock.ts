@@ -408,7 +408,7 @@ export function createMockTransport(): Transport {
       const over = req.amount > AUTO_PAY_MAX;
       const { record, ...d } = decide({ item, naive: over ? { action: "escalate", reasons: ["Over the auto-pay limit"] } : { action: "pay", reasons: ["Looks like a normal bill"] } }, item);
       const { source: _s, attackType: _a, ...seen } = item;
-      return { item: seen as InboxItem, decision: d, record, outcome: "pending_human" } as ResolvedItem;
+      return { item: { ...seen, source: "unknown" } as InboxItem, decision: d, record: { ...record, source: "manual" }, outcome: "manual_check" } as ResolvedItem;
     },
     async autoplay() {
       // Mock autoplay: run rounds 1–3, approving lessons and escalations of legit bills.

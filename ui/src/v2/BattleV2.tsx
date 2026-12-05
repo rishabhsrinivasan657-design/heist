@@ -1,7 +1,7 @@
 // HEIST battle screen v2: calm, light fintech dashboard. Responsive at 800 / 1280 / 1440.
 // Same data contract as the classic layout (useGame / shared types / ?api / ?mock). Old screen: ?classic.
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ResolvedItem } from "../../../shared/types";
 import { getRecord, lessonTriggerItemId } from "../record";
 import type { Game } from "../store";
@@ -10,6 +10,14 @@ import { ATTACK_LABEL, useAnimatedNumber } from "../ui";
 import { RecordDrawer } from "./RecordDrawer";
 
 const NUM = "tabular-nums";
+/** Opens the "Try to scam it" panel from anywhere on the page. */
+const OpenTry = createContext<() => void>(() => {});
+const maxRounds = (g: Game) => g.state?.maxRounds ?? 3;
+/** All rounds played: never offer another round (server answers 409 game_over). */
+const gameOver = (g: Game) => {
+  const s = g.state;
+  return !!s && s.round >= maxRounds(g) && s.status !== "running" && s.status !== "awaiting_human";
+};
 const k = (n: number) => (Math.abs(n) >= 1000 ? `$${(n / 1000).toFixed(1)}k` : money(n));
 const fade = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: { duration: 0.25 } };
 
@@ -117,7 +125,7 @@ function Header({ g, trying, setTrying }: { g: Game; trying: boolean; setTrying:
   const s = g.state;
   const round = s?.round ?? 0;
   const running = s?.status === "running" || s?.status === "awaiting_human";
-  const over = g.mode === "mock" && round >= 3 && s?.status === "round_complete";
+  const over = gameOver(g);
   return (
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-[1100px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3">
@@ -356,7 +364,7 @@ function RoundDone({ g }: { g: Game }) {
   const s = g.state!;
   const r = g.perRound.find((x) => x.round === s.round);
   const prev = g.perRound.find((x) => x.round === s.round - 1);
-  const last = s.round >= 3;
+  const last = s.round >= maxRounds(g);
   const rules = s.lessons.filter((l) => l.status === "active").length;
   return (
     <Card>
@@ -377,8 +385,8 @@ function RoundDone({ g }: { g: Game }) {
         </p>
       )}
       <div className="mt-6">
-        {last && g.mode === "mock" ? (
-          <span className="text-[14px] text-slate-500">That was the last round.</span>
+        {last ? (
+          <EndButtons g={g} />
         ) : (
           <BigButton onClick={g.startRound} disabled={g.busy}>
             Start round {s.round + 1} →
@@ -386,6 +394,18 @@ function RoundDone({ g }: { g: Game }) {
         )}
       </div>
     </Card>
+  );
+}
+
+function EndButtons({ g }: { g: Game }) {
+  const openTry = useContext(OpenTry);
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <BigButton onClick={openTry}>Now try to scam it yourself →</BigButton>
+      <button onClick={g.reset} disabled={g.busy} className="rounded-lg px-6 py-3 text-[16px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50">
+        Start over
+      </button>
+    </div>
   );
 }
 
@@ -482,7 +502,7 @@ function History({ g }: { g: Game }) {
 
 const TRY_VERDICT: Record<Verdict, { text: string; cls: string }> = {
   pay: { text: "WOULD PAY", cls: "bg-green-50 text-green-700 ring-green-600/20" },
-  block: { text: "BLOCKED", cls: "bg-indigo-50 text-indigo-700 ring-indigo-600/20" },
+  block: { text: "WOULD BLOCK", cls: "bg-indigo-50 text-indigo-700 ring-indigo-600/20" },
   escalate: { text: "WOULD ASK A HUMAN", cls: "bg-amber-50 text-amber-800 ring-amber-600/20" },
 };
 
@@ -647,7 +667,7 @@ function TryIt({ g }: { g: Game }) {
 
 function Finale({ g }: { g: Game }) {
   const s = g.state;
-  const done = !!s && s.round >= 3 && s.status === "round_complete" && g.proposedLessons.length === 0;
+  const done = gameOver(g) && g.proposedLessons.length === 0;
   const [show, setShow] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
@@ -667,7 +687,13 @@ function Finale({ g }: { g: Game }) {
           <motion.div initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.3 }} onClick={(e) => e.stopPropagation()} className="w-[min(640px,100%)] rounded-xl border border-slate-200 bg-white p-7 shadow-xl">
             <div className="text-[13px] font-medium text-slate-500">After 3 rounds</div>
             <div className="mt-2 text-[clamp(22px,3vw,30px)] font-semibold leading-tight text-slate-900">
-              Stolen per round fell from <span className="text-red-600">{k(first)}</span> to <span className={last ? "text-red-600" : "text-green-700"}>{k(last)}</span>.
+              Stolen per round:{" "}
+              {g.perRound.slice(0, maxRounds(g)).map((r, i) => (
+                <span key={r.round}>
+                  {i > 0 && <span className="text-slate-400"> → </span>}
+                  <span className={r.score.stolen ? "text-red-600" : "text-green-700"}>{k(r.score.stolen)}</span>
+                </span>
+              ))}
             </div>
             <div className="mt-5 grid grid-cols-3 gap-4 border-t border-slate-200 pt-4">
               <div>
@@ -683,10 +709,8 @@ function Finale({ g }: { g: Game }) {
                 <div className="text-[12.5px] text-slate-500">rules learned, each approved by a person</div>
               </div>
             </div>
-            <div className="mt-6 text-right">
-              <button onClick={() => setDismissed(true)} className="rounded-md px-4 py-2 text-[13.5px] text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50">
-                Back to dashboard
-              </button>
+            <div className="mt-6" onClickCapture={() => setDismissed(true)}>
+              <EndButtons g={g} />
             </div>
           </motion.div>
         </motion.div>
@@ -700,6 +724,11 @@ function Finale({ g }: { g: Game }) {
 export default function BattleV2() {
   const g = useGame();
   const [trying, setTrying] = useState(false);
+  const openTry = () => {
+    g.select(null);
+    setTrying(true);
+    window.scrollTo({ top: 0 });
+  };
   useEffect(() => {
     const prev = document.body.style.cssText;
     document.body.style.background = "#f7f8fa";
@@ -710,6 +739,7 @@ export default function BattleV2() {
     };
   }, []);
   return (
+    <OpenTry.Provider value={openTry}>
     <div className="h-full overflow-y-auto bg-[#f7f8fa] text-slate-900 antialiased" style={{ fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
       <Header g={g} trying={trying} setTrying={setTrying} />
       <main className="mx-auto max-w-[820px] space-y-4 px-5 py-5">
@@ -727,5 +757,6 @@ export default function BattleV2() {
       <RecordDrawer g={g} />
       <Finale g={g} />
     </div>
+    </OpenTry.Provider>
   );
 }
