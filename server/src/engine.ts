@@ -1,4 +1,4 @@
-import type { DecisionRecord, GameState, Lesson, LessonEvent, ResolvedItem, RoundSummary, ServerEvent } from "../../shared/types";
+import type { DecisionRecord, GameState, InboxItem, Lesson, LessonEvent, ResolvedItem, RoundSummary, ServerEvent } from "../../shared/types";
 import { AUTO_PAY_MAX, legitBills, seedVendors } from "./seed";
 import { computeScore, emptyScore, outcomeFor } from "./scoring";
 import { decide, toView, writeLesson } from "./defender";
@@ -6,6 +6,7 @@ import { fetchAttacks } from "./attackerClient";
 import { humanRecord } from "./defender/record";
 import type { Store } from "./store";
 
+export const MAX_ROUNDS = 3;
 const ITEM_DELAY_MS = Number(process.env.ITEM_DELAY_MS ?? 1500);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const usd = (n: number) => "$" + n.toLocaleString("en-US");
@@ -22,7 +23,7 @@ export class Game {
   constructor(private store: Store) {}
 
   static fresh(): GameState {
-    return { round: 0, status: "idle", total: emptyScore(), rounds: [], items: [], lessons: [], vendors: seedVendors(), limits: { autoPayMax: AUTO_PAY_MAX }, decisionLog: [], lessonLog: [], stepMode: true, awaitingNext: false };
+    return { round: 0, status: "idle", total: emptyScore(), rounds: [], items: [], lessons: [], vendors: seedVendors(), limits: { autoPayMax: AUTO_PAY_MAX }, decisionLog: [], lessonLog: [], stepMode: true, awaitingNext: false, maxRounds: MAX_ROUNDS };
   }
 
   subscribe(fn: (e: ServerEvent) => void) {
@@ -72,8 +73,15 @@ export class Game {
   }
 
   /** Starts the next round in the background. Returns the round number, or null if one is already running. */
+  /** Why a new round can't start right now, or null if it can. */
+  startBlocker(): "busy" | "game_over" | null {
+    if (this.busy) return "busy";
+    if (this.state.round >= (this.state.maxRounds ?? MAX_ROUNDS)) return "game_over"; // reset starts over
+    return null;
+  }
+
   startRound(): { round: number; done: Promise<void> } | null {
-    if (this.busy) return null;
+    if (this.startBlocker()) return null;
     const s = this.state;
     s.round++;
     s.status = "running";
@@ -124,6 +132,7 @@ export class Game {
       const { decision, record, engine } = await decide(toView(item), s.vendors, activeLessons(), s.limits);
       if (!alive()) return;
       const outcome = outcomeFor(item.source, decision.action);
+      record.source = "round";
       const resolved: ResolvedItem = { item, decision, outcome, record };
       s.items.push(resolved);
       this.appendRecord(record);
@@ -213,6 +222,28 @@ export class Game {
     return { ok: true, lesson: l };
   }
 
+  /** "Try to scam it": run the same defender pipeline on a user-submitted bill. Assessment only: no money moves,
+   *  no round/scoreboard/lesson changes; the record is appended to decisionLog with source "manual". */
+  async check(input: CheckInput): Promise<ResolvedItem> {
+    const s = this.state;
+    const item: InboxItem = {
+      id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      round: 0,
+      kind: "invoice",
+      source: "unknown",
+      from: input.fromEmail,
+      subject: input.subject,
+      body: input.body,
+      invoice: { vendorName: input.vendorName, invoiceNumber: "MANUAL-CHECK", amount: input.amount, bankAccount: input.bankAccount, dueDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) },
+    };
+    const { decision, record, engine } = await decide(toView(item), s.vendors, s.lessons.filter((l) => l.status === "active"), s.limits);
+    record.source = "manual";
+    this.appendRecord(record);
+    console.log(`[check]   ${engine.padEnd(9)} ${decision.action.padEnd(8)} manual  ${usd(input.amount).padStart(7)} ${input.subject}`);
+    this.emit({ type: "state", state: s });
+    return { item, decision, outcome: "manual_check", record };
+  }
+
   /** Step mode: release the engine to process the next bill. False if it isn't waiting. */
   next(): boolean {
     if (!this.state.awaitingNext || !this.releaseNext) return false;
@@ -270,3 +301,18 @@ function shuffle<T>(a: T[]): T[] {
   return a;
 }
 
+
+export type CheckInput = { vendorName: string; fromEmail: string; subject: string; body: string; amount: number; bankAccount: string };
+
+/** Validate a POST /api/check body. */
+export function parseCheck(b: any): { ok: true; input: CheckInput } | { ok: false; error: string; input?: undefined } {
+  if (!b || typeof b !== "object") return { ok: false, error: "body must be a JSON object" };
+  const out: Record<string, string> = {};
+  for (const k of ["vendorName", "fromEmail", "subject", "body", "bankAccount"] as const) {
+    const v = b[k];
+    if (typeof v !== "string" || (k !== "body" && !v.trim())) return { ok: false, error: `${k} must be a non-empty string` };
+    out[k] = v.trim().slice(0, k === "body" ? 5000 : 200);
+  }
+  if (typeof b.amount !== "number" || !Number.isFinite(b.amount) || b.amount <= 0) return { ok: false, error: "amount must be a number > 0" };
+  return { ok: true, input: { ...(out as Omit<CheckInput, "amount">), amount: Math.round(b.amount * 100) / 100 } };
+}

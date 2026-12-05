@@ -1,7 +1,17 @@
-import type { ServerEvent } from "../../shared/types";
+import type { ResolvedItem, ServerEvent } from "../../shared/types";
 import { createMockTransport } from "./mock";
 
 export type Verdict = "approve" | "reject";
+
+/** "Try to scam it": a pasted bill, assessed with the current rules. Nothing is paid. */
+export interface CheckRequest {
+  vendorName: string;
+  fromEmail: string;
+  subject: string;
+  body: string;
+  amount: number;
+  bankAccount: string;
+}
 
 export interface Transport {
   mode: "live" | "mock";
@@ -15,6 +25,8 @@ export interface Transport {
   /** Presenter step mode (server): release the next bill / toggle stepping. */
   next?(): Promise<void>;
   setStepMode?(on: boolean): Promise<void>;
+  /** POST /api/check: assess one pasted bill (no money moves). */
+  check?(req: CheckRequest): Promise<ResolvedItem>;
 }
 
 const EVENT_TYPES: ServerEvent["type"][] = [
@@ -91,6 +103,12 @@ function createLiveTransport(base: string): Transport {
     autoplay: () => post("/api/demo/autoplay"),
     next: () => post("/api/next"),
     setStepMode: (on) => post("/api/step-mode", { on }),
+    async check(req) {
+      const res = await fetch(url + "/api/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.item) throw new Error(data?.error ?? `Check failed (${res.status})`);
+      return data.item as ResolvedItem;
+    },
   };
 }
 

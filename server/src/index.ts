@@ -7,7 +7,7 @@ dotenv.config({ path: path.resolve(here, "../../.env") });
 
 const { default: express } = await import("express");
 const { default: cors } = await import("cors");
-const { Game } = await import("./engine");
+const { Game, parseCheck } = await import("./engine");
 const { createStore } = await import("./store");
 const { geminiEnabled } = await import("./gemini");
 
@@ -49,6 +49,8 @@ app.get("/api/events", (req, res) => {
 });
 
 app.post("/api/rounds/start", (_req, res) => {
+  const blocker = game.startBlocker();
+  if (blocker === "game_over") return res.status(409).json({ error: "game_over", detail: `all ${game.state.maxRounds} rounds played; POST /api/reset to start over` });
   const started = game.startRound();
   if (!started) return res.status(409).json({ error: `round ${game.state.round} is ${game.state.status}` });
   res.json({ round: started.round });
@@ -66,6 +68,16 @@ app.post("/api/lessons/:lessonId", (req, res) => {
   if (!v) return res.status(400).json({ error: 'body must be {"verdict":"approve"|"reject"}' });
   const r = game.resolveLesson(req.params.lessonId, v, str(req.body?.by, 60) ?? "finance manager");
   r.ok ? res.json(r) : res.status(r.status).json({ error: r.error });
+});
+
+app.post("/api/check", async (req, res, next) => {
+  const p = parseCheck(req.body);
+  if (!p.ok) return res.status(400).json({ error: p.error });
+  try {
+    res.json({ item: await game.check(p.input) });
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.post("/api/step-mode", (req, res) => {

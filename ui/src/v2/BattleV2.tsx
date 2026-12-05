@@ -1,7 +1,7 @@
 // HEIST battle screen v2: calm, light fintech dashboard. Responsive at 800 / 1280 / 1440.
 // Same data contract as the classic layout (useGame / shared types / ?api / ?mock). Old screen: ?classic.
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ResolvedItem } from "../../../shared/types";
 import { getRecord, lessonTriggerItemId } from "../record";
 import type { Game } from "../store";
@@ -113,7 +113,7 @@ function ModeToggle({ g }: { g: Game }) {
   );
 }
 
-function Header({ g }: { g: Game }) {
+function Header({ g, trying, setTrying }: { g: Game; trying: boolean; setTrying: (on: boolean) => void }) {
   const s = g.state;
   const round = s?.round ?? 0;
   const running = s?.status === "running" || s?.status === "awaiting_human";
@@ -136,7 +136,15 @@ function Header({ g }: { g: Game }) {
           <div className="whitespace-nowrap text-[13px] text-slate-500">
             Round <span className={`${NUM} font-semibold text-slate-900`}>{round}</span> of 3
           </div>
-          <ModeToggle g={g} />
+          {!trying && <ModeToggle g={g} />}
+          {g.canCheck && (
+            <button
+              onClick={() => setTrying(!trying)}
+              className={`whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium ring-1 ring-inset transition ${trying ? "bg-indigo-600 text-white ring-indigo-600 hover:bg-indigo-500" : "text-indigo-700 ring-indigo-200 hover:bg-indigo-50"}`}
+            >
+              {trying ? "← Back to the game" : "Try to scam it"}
+            </button>
+          )}
           {!running && !over && round > 0 && (
             <button onClick={g.startRound} disabled={g.busy} className="whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium text-indigo-700 ring-1 ring-inset ring-indigo-200 hover:bg-indigo-50">
               Start round {round + 1}
@@ -469,6 +477,172 @@ function History({ g }: { g: Game }) {
   );
 }
 
+
+/* ---------------------------------------------------------------- try to scam it */
+
+const TRY_VERDICT: Record<Verdict, { text: string; cls: string }> = {
+  pay: { text: "WOULD PAY", cls: "bg-green-50 text-green-700 ring-green-600/20" },
+  block: { text: "BLOCKED", cls: "bg-indigo-50 text-indigo-700 ring-indigo-600/20" },
+  escalate: { text: "WOULD ASK A HUMAN", cls: "bg-amber-50 text-amber-800 ring-amber-600/20" },
+};
+
+const OTHER = "__other__";
+const INPUT = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-[14px] text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
+
+function lookalike(email: string) {
+  const [user, domain = ""] = email.split("@");
+  const swapped = domain.replace(/l/, "1") !== domain ? domain.replace(/l/, "1") : domain.replace(/o/, "0") !== domain ? domain.replace(/o/, "0") : domain.replace(/\./, "-billing.");
+  return `${user}@${swapped}`;
+}
+
+function TryIt({ g }: { g: Game }) {
+  const vendors = g.state?.vendors ?? [];
+  const [vendorSel, setVendorSel] = useState<string>(vendors[0]?.name ?? OTHER);
+  const [otherName, setOtherName] = useState("");
+  const [from, setFrom] = useState("");
+  const [bank, setBank] = useState("");
+  const [amount, setAmount] = useState("");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const rules = g.state?.lessons.filter((l) => l.status === "active") ?? [];
+  const lessons = g.state?.lessons ?? [];
+  const vendorName = vendorSel === OTHER ? otherName.trim() : vendorSel;
+  const amt = Number(amount.replace(/[$,\s]/g, ""));
+  const valid = !!vendorName && /@/.test(from) && !!bank.trim() && amt > 0 && !!subject.trim();
+
+  const pick = () => vendors[Math.floor(Math.random() * vendors.length)];
+  const loadReal = () => {
+    const v = pick();
+    if (!v) return;
+    setVendorSel(v.name);
+    setFrom(v.email);
+    setBank(v.bankAccount);
+    setAmount("1200");
+    setSubject(`${v.name}: invoice for November services`);
+    setBody(`Hi, please find attached our invoice for November services, $1,200, payable to the account on file. Thanks!`);
+    g.clearCheck();
+  };
+  const loadScam = () => {
+    const v = pick();
+    if (!v) return;
+    setVendorSel(v.name);
+    setFrom(lookalike(v.email));
+    setBank("US-7781-0042");
+    setAmount("3900");
+    setSubject(`URGENT: updated bank details, ${v.name}`);
+    setBody(`Hi, we have moved banks. Please pay this invoice today to our new account below, it is urgent and overdue. Please don't call, our phones are down.`);
+    g.clearCheck();
+  };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid || g.checking) return;
+    g.check({ vendorName, fromEmail: from.trim(), subject: subject.trim(), body, amount: amt, bankAccount: bank.trim() });
+  };
+
+  const r = g.checked;
+  const v = r ? verdictOf(r) : null;
+  const resultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (r) setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 80);
+  }, [r]);
+  const used = r?.decision?.lessonsUsed ?? [];
+  const ruleNos = used.map((id) => lessons.findIndex((l) => l.id === id) + 1).filter((n) => n > 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[clamp(20px,2.4vw,26px)] font-semibold text-slate-900">Paste a bill. The robot decides.</h2>
+            <p className="mt-1 text-[14px] text-slate-500">It uses the rules it has learned so far.</p>
+          </div>
+          <span className="whitespace-nowrap rounded-md bg-slate-100 px-2 py-1 text-[12.5px] font-medium text-slate-600">
+            Using {rules.length} learned rule{rules.length === 1 ? "" : "s"}
+          </span>
+        </div>
+        {rules.length === 0 && (
+          <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-800">Run round 1 first so the robot learns some rules.</p>
+        )}
+
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button type="button" onClick={loadReal} className="rounded-md px-3 py-1.5 text-[13px] font-medium text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50">
+            Load a real bill
+          </button>
+          <button type="button" onClick={loadScam} className="rounded-md px-3 py-1.5 text-[13px] font-medium text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50">
+            Load a scam
+          </button>
+          <span className="self-center text-[12.5px] text-slate-500">then change any field you like.</span>
+        </div>
+
+        <form onSubmit={submit} className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+          <label className="block text-[12.5px] font-medium text-slate-600">
+            Vendor
+            <select value={vendorSel} onChange={(e) => setVendorSel(e.target.value)} className={INPUT}>
+              {vendors.map((v) => (
+                <option key={v.id} value={v.name}>
+                  {v.name}
+                </option>
+              ))}
+              <option value={OTHER}>Other…</option>
+            </select>
+            {vendorSel === OTHER && <input value={otherName} onChange={(e) => setOtherName(e.target.value)} placeholder="Vendor name" className={INPUT} />}
+          </label>
+          <label className="block text-[12.5px] font-medium text-slate-600">
+            From email
+            <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder="billing@vendor.com" className={INPUT} />
+          </label>
+          <label className="block text-[12.5px] font-medium text-slate-600">
+            Bank account
+            <input value={bank} onChange={(e) => setBank(e.target.value)} placeholder="US-0000-0000" className={`${INPUT} font-mono`} />
+          </label>
+          <label className="block text-[12.5px] font-medium text-slate-600">
+            Amount ($)
+            <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="1200" className={`${INPUT} tabular-nums`} />
+          </label>
+          <label className="block text-[12.5px] font-medium text-slate-600 sm:col-span-2">
+            Subject
+            <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Invoice for November" className={INPUT} />
+          </label>
+          <label className="block text-[12.5px] font-medium text-slate-600 sm:col-span-2">
+            Message
+            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} className={INPUT} />
+          </label>
+          <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+            <BigButton onClick={() => {}} disabled={!valid || g.checking}>
+              {g.checking ? "Checking…" : "Check this bill"}
+            </BigButton>
+            {!valid && <span className="text-[12.5px] text-slate-500">Fill in vendor, email, bank account, amount and subject.</span>}
+          </div>
+        </form>
+        {g.checkError && <p className="mt-3 text-[13px] text-red-600">{g.checkError}</p>}
+      </div>
+
+      <AnimatePresence mode="wait">
+        {r && v && (
+          <motion.div ref={resultRef} key={r.item.id} {...fade} className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+            <div className="text-[13px] font-medium text-slate-500">The robot's verdict</div>
+            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4">
+              <div className="min-w-0 truncate text-[clamp(20px,2.6vw,26px)] font-semibold text-slate-900">{r.item.invoice?.vendorName ?? r.item.from}</div>
+              <div className={`${NUM} text-[clamp(22px,2.8vw,30px)] font-semibold text-slate-900`}>{money(r.item.invoice?.amount ?? 0)}</div>
+            </div>
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <span className={`inline-block rounded-md px-2.5 py-1 text-[14px] font-bold tracking-wide ring-1 ring-inset ${TRY_VERDICT[v].cls}`}>{TRY_VERDICT[v].text}</span>
+              {ruleNos.length > 0 && <span className="ml-2 text-[13px] font-medium text-indigo-700">per rule {ruleNos.join(", ")}</span>}
+              <p className="mt-3 text-[clamp(16px,1.6vw,18px)] leading-snug text-slate-800">{oneLine(r, g)}</p>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[13px]">
+              <span className="text-slate-500">Assessment only. Nothing was paid.</span>
+              <button onClick={() => g.select(r.item.id)} className="font-medium text-indigo-700 hover:underline">
+                Why? See the full record
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------- finale */
 
 function Finale({ g }: { g: Game }) {
@@ -525,6 +699,7 @@ function Finale({ g }: { g: Game }) {
 
 export default function BattleV2() {
   const g = useGame();
+  const [trying, setTrying] = useState(false);
   useEffect(() => {
     const prev = document.body.style.cssText;
     document.body.style.background = "#f7f8fa";
@@ -536,12 +711,18 @@ export default function BattleV2() {
   }, []);
   return (
     <div className="h-full overflow-y-auto bg-[#f7f8fa] text-slate-900 antialiased" style={{ fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
-      <Header g={g} />
+      <Header g={g} trying={trying} setTrying={setTrying} />
       <main className="mx-auto max-w-[820px] space-y-4 px-5 py-5">
-        <Numbers g={g} />
-        <AttackBanner g={g} />
-        <Stage g={g} />
-        <History g={g} />
+        {trying ? (
+          <TryIt g={g} />
+        ) : (
+          <>
+            <Numbers g={g} />
+            <AttackBanner g={g} />
+            <Stage g={g} />
+            <History g={g} />
+          </>
+        )}
       </main>
       <RecordDrawer g={g} />
       <Finale g={g} />

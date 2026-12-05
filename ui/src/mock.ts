@@ -392,6 +392,24 @@ export function createMockTransport(): Transport {
       if (!on && state.awaitingNext) releaseNext?.();
       emitState();
     },
+    async check(req) {
+      // Same controls + lesson semantics as a round item; nothing is added to the game.
+      await new Promise((r) => setTimeout(r, 900));
+      const item: InboxItem = {
+        id: `check-${++recSeq}`,
+        round: state.round,
+        kind: "invoice",
+        source: "legit",
+        from: req.fromEmail,
+        subject: req.subject,
+        body: req.body,
+        invoice: { vendorName: req.vendorName, invoiceNumber: `CHK-${recSeq}`, amount: req.amount, bankAccount: req.bankAccount, dueDate: "2026-12-12" },
+      };
+      const over = req.amount > AUTO_PAY_MAX;
+      const { record, ...d } = decide({ item, naive: over ? { action: "escalate", reasons: ["Over the auto-pay limit"] } : { action: "pay", reasons: ["Looks like a normal bill"] } }, item);
+      const { source: _s, attackType: _a, ...seen } = item;
+      return { item: seen as InboxItem, decision: d, record, outcome: "pending_human" } as ResolvedItem;
+    },
     async autoplay() {
       // Mock autoplay: run rounds 1–3, approving lessons and escalations of legit bills.
       const g = gen;

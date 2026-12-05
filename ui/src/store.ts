@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameState, InboxItem, ResolvedItem, RoundSummary, ServerEvent } from "../../shared/types";
-import { transport } from "./api";
+import { transport, type CheckRequest } from "./api";
 
 export interface Thought {
   id: number;
@@ -30,6 +30,9 @@ export function useGame() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [checked, setChecked] = useState<ResolvedItem | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const seq = useRef(0);
   const seenFirstState = useRef(false);
   const roundRef = useRef(0);
@@ -184,6 +187,17 @@ export function useGame() {
     setStepMode: (on: boolean) => act(() => transport.setStepMode?.(on) ?? Promise.resolve()),
     decideEscalation: (id: string, v: "approve" | "reject") => act(() => transport.decideEscalation(id, v)),
     decideLesson: (id: string, v: "approve" | "reject") => act(() => transport.decideLesson(id, v)),
+    /** "Try to scam it" (assessment only). */
+    canCheck: !!transport.check,
+    checked,
+    checking,
+    checkError,
+    clearCheck: () => { setChecked(null); setCheckError(null); },
+    check: async (req: CheckRequest) => {
+      setChecking(true);
+      setCheckError(null);
+      try { setChecked(await transport.check!(req)); } catch (err) { setChecked(null); setCheckError(err instanceof Error ? err.message : String(err)); } finally { setChecking(false); }
+    },
   };
 }
 

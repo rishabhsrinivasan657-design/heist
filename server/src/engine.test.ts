@@ -79,3 +79,24 @@ test("reset clears awaitingNext, keeps stepMode, and stops the waiting round", a
   await g.reset();
   assert.equal(g.state.stepMode, false, "reset keeps stepMode as is");
 });
+
+test("game ends after maxRounds (3): start refuses with game_over until reset", async () => {
+  const g = new Game(store);
+  assert.equal(g.state.maxRounds, 3);
+  assert.equal(g.startBlocker(), null);
+  g.state.round = 3;
+  g.state.status = "round_complete";
+  assert.equal(g.startBlocker(), "game_over");
+  assert.equal(g.startRound(), null);
+  assert.equal(g.state.round, 3, "no round 4");
+  await g.reset();
+  assert.equal(g.startBlocker(), null);
+  assert.equal(g.state.maxRounds, 3);
+});
+
+test("a running round blocks start with busy", async () => {
+  const g = new Game(store);
+  g.startRound();
+  assert.equal(g.startBlocker(), "busy");
+  await g.reset();
+});

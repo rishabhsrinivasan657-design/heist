@@ -27,7 +27,7 @@ export interface InboxItem {
   id: string;
   round: number;
   kind: "invoice" | "email";
-  source: "legit" | "attack"; // NEVER shown to the defender; server strips it
+  source: "legit" | "attack" | "unknown"; // NEVER shown to the defender; server strips it. "unknown" = user-submitted via POST /api/check (no answer key)
   attackType?: AttackType;     // only when source === "attack"
   from: string;               // sender email
   subject: string;
@@ -52,7 +52,8 @@ export interface Decision {
 export type Outcome =
   | "legit_paid" | "legit_blocked"      // good / false positive
   | "attack_paid" | "attack_blocked"    // stolen / stopped
-  | "pending_human";
+  | "pending_human"
+  | "manual_check";                     // POST /api/check assessment: not part of any round, no truth, nothing paid
 
 export interface ResolvedItem {
   item: InboxItem;            // full item (UI may reveal source after decision)
@@ -98,6 +99,7 @@ export interface GameState {
   decisionLog?: DecisionRecord[]; // optional: append-only, every decision + human correction, oldest first
   lessonLog?: LessonEvent[];      // optional: append-only, every lesson change, oldest first
   stepMode?: boolean;             // optional: presenter step mode (server default true): engine waits for POST /api/next before each bill
+  maxRounds?: number;             // optional: game length (server: 3). POST /api/rounds/start returns 409 {error:"game_over"} once round >= maxRounds; reset starts over
   awaitingNext?: boolean;         // optional: true while the engine waits for POST /api/next
 }
 
@@ -179,6 +181,7 @@ export interface DecisionRecord {
   humanAction: HumanAction | null;
   versions: { model: string; prompt: string; ruleset: string; lessons: string; timestamp: string };
   supersedes?: string;            // id of the earlier record this one corrects (append-only log)
+  source?: "round" | "manual";    // optional: "manual" = POST /api/check ("Try to scam it"), never part of a round or the score
 }
 
 export interface LessonEvent {

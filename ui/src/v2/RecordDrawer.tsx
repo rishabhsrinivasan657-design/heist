@@ -21,7 +21,7 @@ const DF: Record<string, string> = {
 };
 
 export function RecordDrawer({ g }: { g: Game }) {
-  const r = g.items.find((x) => x.item.id === g.selectedId);
+  const r = g.items.find((x) => x.item.id === g.selectedId) ?? (g.checked && g.checked.item.id === g.selectedId ? g.checked : undefined);
   const rec = r ? getRecord(r) : undefined;
   const { select } = g;
   useEffect(() => {
@@ -150,6 +150,8 @@ export function RecordDrawer({ g }: { g: Game }) {
                         {rec.human.at && <> at {fmtTime(rec.human.at)}</>}
                         {rec.human.why && <div className="text-slate-500">“{rec.human.why}”</div>}
                       </>
+                    ) : g.checked?.item.id === r.item.id ? (
+                      "None. Assessment only, nothing was paid."
                     ) : r.outcome === "pending_human" ? (
                       "Waiting on you."
                     ) : (
