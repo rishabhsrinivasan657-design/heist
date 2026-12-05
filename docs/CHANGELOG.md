@@ -1,0 +1,4 @@
+# Contract changelog (shared/types.ts)
+
+- 2026-12-05 (attacker): added optional `AttackResponse.source?: "gemini" | "canned"`. Non-breaking; server/UI may ignore it or show a "live Gemini" badge.
+- 2026-12-05 (server): traceability, all optional/non-breaking. New types `DecisionRecord`, `DecisionInput`, `ControlResult`, `DecidingFactor`, `AiJudgment`, `HumanAction`, `LessonEvent`. New optional fields: `Decision.recordId`, `ResolvedItem.record` (latest record; click a card to show it), `Lesson.triggeredBy/decidedBy/decidedAt`, `GameState.decisionLog` + `GameState.lessonLog` (append-only). Spec "hold" = `escalate`. Human verdicts append a new record with `humanAction` and `supersedes`. Optional request body field: `POST /api/escalations/:id` and `/api/lessons/:id` accept `{verdict, by?, why?}`.
