@@ -76,7 +76,13 @@ export function DecisionRecord({ g }: { g: Game }) {
 
             {/* Headline: CFO-readable in 10 seconds */}
             <div className="px-7 pt-4">
-              <div className="text-[23px] font-bold leading-snug text-white">{rec.reason}</div>
+              <div className="text-[23px] font-bold leading-snug text-white">
+                {/* Show lesson ids the way the memory panel numbers them. */}
+                {lessons.reduce(
+                  (txt, l, i) => txt.replace(new RegExp(`(?:lesson\\s+)?\\b${l.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), `Lesson #${i + 1}`),
+                  rec.reason
+                )}
+              </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {df && df.kind !== "default" && (
                   <span className="rounded-full bg-amber-400/15 px-3 py-0.5 text-[13px] font-bold text-amber-200 ring-1 ring-amber-400/50">

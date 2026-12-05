@@ -42,7 +42,7 @@ const FAIL_SENTENCE: Partial<Record<ControlResult["name"], (c: ControlResult) =>
   sender_domain: (c) => `the sender domain ${c.compared.actual} is not the vendor's real domain ${c.compared.expected}`,
   hidden_instructions: () => "the document hides instructions aimed at the AI",
   evidence_present: () => "there is no purchase order or prior work for this charge",
-  urgency_pressure: () => "an urgent, secret wire request has no out-of-band verification",
+  urgency_pressure: (c) => `the message pushes urgency or secrecy (${c.compared.actual}) with no out-of-band check`,
   vendor_on_file: (c) => `the payee ${c.compared.actual} is not in the vendor master`,
 };
 const sentence = (c: ControlResult) => FAIL_SENTENCE[c.name]?.(c) ?? `${c.label.toLowerCase()} failed`;
